@@ -10,7 +10,7 @@ cracked go 'Calculate 246 + 137 and leave the result showing'
 cracked unlock
 ```
 
-**This is a beta.** The rules and the build are tested. Sending a live step through Skydive has not been tested yet, so start with something harmless like the Calculator example.
+**This is a beta.** **Known issue: sending does not work with Skydive 26.1221 on macOS 27.3.** In a live test on 12/23/2026, Skydive's box opened but would not take typed text, so the controller stopped and sent nothing. No version of Skydive has completed a live step with this beta yet. The lock, approval and no-resend rules pass their tests.
 
 ## What it won't do
 
