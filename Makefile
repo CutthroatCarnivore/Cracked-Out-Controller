@@ -1,4 +1,4 @@
-SRC = Sources/main.swift Sources/Cracked.swift
+SRC = $(wildcard Sources/*.swift)
 .PHONY: all test release clean
 all: cracked
 cracked: $(SRC)
@@ -11,7 +11,7 @@ test: cracked
 	bash test.sh
 release: test
 	mkdir -p dist
-	COPYFILE_DISABLE=1 tar -czf dist/cracked-out-controller-macos.tar.gz cracked install.sh skill README.md LICENSE LICENSE-skydive-cli
+	COPYFILE_DISABLE=1 tar -czf dist/cracked-out-controller-macos.tar.gz cracked install.sh skill README.md LICENSE
 	cd dist && shasum -a 256 cracked-out-controller-macos.tar.gz > SHA256SUMS
 clean:
 	rm -rf cracked dist
