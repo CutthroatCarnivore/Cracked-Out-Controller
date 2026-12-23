@@ -5,9 +5,15 @@
 An open source controller for your Mac. Tell it what to do in plain words and it works the app for you. It's on a leash: you lock one app, it does one step, then it checks the screen and takes a picture so you can see what really happened. Use it from Terminal, or hand it to Claude Code or Codex.
 
 ```sh
-cracked lock com.apple.calculator --expect 383
+cracked lock Calculator --expect 383
 cracked go 'Calculate 246 + 137'
 cracked unlock
+```
+
+Or just talk to it:
+
+```sh
+cracked talk Calculator
 ```
 
 No Skydive and no ChatGPT plan needed. The brain is Claude Code on your own account, or a local Ollama model.
@@ -23,6 +29,26 @@ No Skydive and no ChatGPT plan needed. The brain is Claude Code on your own acco
 
 It's still a beta driving a real app, and an app can use a harmless name for a button that isn't. Don't point it at anything you can't afford to have clicked wrong.
 
+## Talking to it
+
+`cracked talk Calculator` listens, does your step, then listens again. Say "stop" when you're done. It hears English with any Whisper model, and other languages with a multilingual one.
+
+- It only listens while it's running in your Terminal. An AI agent can't turn your microphone on
+- [whisper.cpp](https://github.com/ggml-org/whisper.cpp) turns your speech into text on your Mac, then the recording is deleted
+- The text of your step goes to the brain, the same as if you typed it
+- Moves that need a yes still need you to type GO. It won't take a spoken yes, because it can mishear
+- With talk there's no expected text to check, so it says "finished" instead of "done". Look at the app yourself
+- Add `--speak` to hear the answer out loud, or `--once` for a single step
+
+You need whisper-cli and a model file. If you have Homebrew:
+
+```sh
+brew install whisper-cpp
+curl -fL --create-dirs -o ~/.cache/whisper.cpp/ggml-small.en.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.en.bin
+```
+
+If your model is somewhere else, point to it with `cracked voice-model PATH`. The first time, macOS asks to use the microphone.
+
 ## You need
 
 - macOS 14 or later, Apple silicon or Intel
@@ -33,8 +59,8 @@ It's still a beta driving a real app, and an app can use a harmless name for a b
 
 ```sh
 cd "$(mktemp -d)"
-curl -fLO https://github.com/CutthroatCarnivore/Cracked-Out-Controller/releases/download/v1.0.0-beta.2/cracked-out-controller-macos.tar.gz
-curl -fLO https://github.com/CutthroatCarnivore/Cracked-Out-Controller/releases/download/v1.0.0-beta.2/SHA256SUMS
+curl -fLO https://github.com/CutthroatCarnivore/Cracked-Out-Controller/releases/download/v1.0.0-beta.3/cracked-out-controller-macos.tar.gz
+curl -fLO https://github.com/CutthroatCarnivore/Cracked-Out-Controller/releases/download/v1.0.0-beta.3/SHA256SUMS
 shasum -a 256 -c SHA256SUMS && tar -xzf cracked-out-controller-macos.tar.gz && bash install.sh
 ```
 
@@ -45,7 +71,9 @@ It goes in `~/.local/bin`. Use `bash install.sh claude` or `bash install.sh code
 | Command | What it does |
 |---|---|
 | `cracked status` | Check that everything is ready |
-| `cracked lock APP --expect 'text'` | Lock one app by bundle ID |
+| `cracked lock APP --expect 'text'` | Lock one app by name or bundle ID |
+| `cracked talk APP` | Say your steps instead of typing them |
+| `cracked voice-model PATH` | Pick your Whisper model file |
 | `cracked look` | Show the window and menu text the brain would see |
 | `cracked go 'step'` | Do one step |
 | `cracked go --dry-run 'step'` | Show the first moves without doing them |
@@ -60,8 +88,8 @@ The brain gets text only: your step, and the names and text in the locked app's 
 
 ## What's been tested
 
-Live on macOS 27.3 with Claude Code: Calculator, and adding and replacing text in TextEdit. Ollama and other apps haven't been tested yet. It reads apps through Accessibility, so games, canvases and apps that don't support it won't work. There's no voice yet.
+Live on macOS 27.3 with Claude Code: Calculator, and adding and replacing text in TextEdit. Voice was tested in Calculator with recorded English and Spanish speech, but not yet with a live microphone. Ollama and other apps haven't been tested yet. It reads apps through Accessibility, so games, canvases and apps that don't support it won't work.
 
 ## Credits
 
-By Cutthroat Carnivore, with code written by Claude. Beta 1 was built on [skydive-cli](https://github.com/Wangnov/skydive-cli) by Wangnov (MIT). Beta 2 is a full rewrite that doesn't use it or contain any OpenAI code. Not made or endorsed by OpenAI, Anthropic or Wangnov. MIT License.
+By Cutthroat Carnivore, with code written by Claude. Beta 1 was built on [skydive-cli](https://github.com/Wangnov/skydive-cli) by Wangnov (MIT). Beta 2 and later are a full rewrite that doesn't use it or contain any code from OpenAI's Skydive. Voice runs on OpenAI's open source Whisper models through whisper.cpp, which you install yourself. Not made or endorsed by OpenAI, Anthropic or Wangnov. MIT License.

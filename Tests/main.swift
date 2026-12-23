@@ -48,4 +48,18 @@ var lock = AppLock(target: "a.b", expect: "x", expires: now.addingTimeInterval(6
 ok(Rules.refusal(nil) != nil && Rules.refusal(lock, now: now) == nil && Rules.refusal(lock, now: now.addingTimeInterval(60)) != nil, "lock time")
 lock.misses = 2
 ok(Rules.refusal(lock, now: now) != nil, "two misses")
+func hear(_ parts: [(Double, Double)]) -> Hearing.Verdict {
+  var h = Hearing()
+  for (db, seconds) in parts { for _ in 0..<Int((seconds / 0.05).rounded()) { let v = h.feed(db, 0.05); if v != .listening { return v } } }
+  return .listening
+}
+ok(hear([(-60, 0.5), (-25, 1), (-60, 1.6)]) == .done, "speech then a pause")
+ok(hear([(-60, 0.5), (-25, 1), (-60, 0.8), (-25, 1)]) == .listening, "a short pause keeps going")
+ok(hear([(-60, 13)]) == .nothing, "silence")
+ok(hear([(-60, 0.5), (-10, 0.1), (-60, 12)]) == .nothing, "a click is not speech")
+ok(hear([(-40, 0.5), (-22, 1), (-40, 1.6)]) == .done, "noisy room")
+ok(hear([(-20, 0.5), (-15, 1), (-45, 1.6)]) == .done, "talking right away")
+ok(hear([(-60, 0.5), (-20, 31)]) == .done, "long speech is cut off")
+ok(Hearing.clean(" [BLANK_AUDIO]\n (music) ").isEmpty && Hearing.clean(" you").isEmpty && Hearing.clean("Thank you.").isEmpty && Hearing.clean(" Press\n seven. [noise]") == "Press seven.", "clean")
+ok(Hearing.isStop("Stop.") && Hearing.isStop("That's all!") && !Hearing.isStop("Stop the timer"), "stop words")
 print("Rules pass")

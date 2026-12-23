@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Cutthroat Carnivore. MIT License.
 import Foundation
 
-let version = "1.0.0-beta.2"
+let version = "1.0.0-beta.3"
 struct Stop: LocalizedError {
   let errorDescription: String?
   init(_ s: String) { errorDescription = s }
@@ -18,18 +18,22 @@ let help = """
   One app. One step. One picture. Open source, no Skydive needed.
 
     cracked status                             Check that everything is ready
-    cracked lock APP --expect 'text'           Lock one app by bundle ID for \(Rules.lockMinutes) minutes.
+    cracked lock APP --expect 'text'           Lock one app by name or bundle ID for \(Rules.lockMinutes) minutes.
                                                The text should be on screen when the step worked
     cracked look                               Show exactly what the brain would see
     cracked go 'step'                          Do one step in the locked app
         --dry-run                              Show the first moves without doing them
         --allow 'press button "Send"'          Say yes to one exact move ahead of time
         --brain claude|ollama  --model NAME    Pick the brain. Default is claude
+        --speak                                Say the answer out loud
+    cracked talk APP                           Say your steps instead of typing them
+        --once  --speak                        Stop after one step. Say answers out loud
+    cracked voice-model PATH                   Pick the Whisper model file for talk
     cracked log                                Last 20 steps
     cracked unlock                             Done. Drop the lock
 
   Example
-    cracked lock com.apple.calculator --expect 383
+    cracked lock Calculator --expect 383
     cracked go 'Calculate 246 + 137'
 
   Add --json for JSON. Piped output is always JSON. Stop it any time with Control-C or by switching apps.
@@ -80,7 +84,13 @@ func writeLog(_ id: String, _ target: String, _ state: String, _ moves: Int) {
   close(fd)
 }
 
-func go(_ task: String, brain: String, model: String?, allow: Set<String>, dry: Bool) throws -> Never {
+func newLock(_ app: String, expect: String) throws -> AppLock {
+  guard let target = bundleID(app) else { throw Stop("Can't find an app called \(app).") }
+  guard !Rules.isOffLimits(target) else { throw Stop("Password apps, terminals and System Settings are off limits.") }
+  return AppLock(target: target, expect: expect, expires: Date().addingTimeInterval(Double(Rules.lockMinutes) * 60))
+}
+
+func go(_ task: String, brain: String, model: String?, allow: Set<String>, dry: Bool, speak: Bool, heard: Bool) throws -> Never {
   try openState()
   let held = open(stateDir.appendingPathComponent("run.lock").path, O_RDWR | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0o600)
   guard held >= 0, flock(held, LOCK_EX | LOCK_NB) == 0 else { stop("Another step is already running.") }
@@ -100,6 +110,11 @@ func go(_ task: String, brain: String, model: String?, allow: Set<String>, dry: 
       let shot = stateDir.appendingPathComponent(id + ".png")
       if app.alive, app.picture(to: shot) { o["picture"] = shot.path }
       else { o["note"] = "No picture. To get one, turn on Screen Recording for the app you run cracked from." }
+    }
+    if heard { o["heard"] = task }
+    if speak {
+      let words = [extra["answer"], extra["error"]].compactMap { $0 as? String }.first ?? state
+      Voice.say(state == "unverified" ? "I couldn't confirm it. " + words : words)
     }
     finish(o.merging(extra) { $1 }, code)
   }
@@ -130,6 +145,8 @@ func go(_ task: String, brain: String, model: String?, allow: Set<String>, dry: 
     }
     turn: for a in plan {
       if a.action == "done" {
+        // With no expected text there is nothing to check against, so never call it done.
+        if lock.expect.isEmpty { end("finished", ["answer": a.text ?? "", "checked": false], 0, miss: false) }
         // Don't take the brain's word for it.
         let seen = Rules.visible(lock.expect, in: app.items)
         end(seen ? "done" : "unverified", ["answer": a.text ?? "", "expected": lock.expect, "expected_text_on_screen": seen], seen ? 0 : 2, miss: !seen)
@@ -147,6 +164,7 @@ func go(_ task: String, brain: String, model: String?, allow: Set<String>, dry: 
         guard !json, isatty(STDIN_FILENO) == 1 else {
           end("needs_yes", ["move": words, "error": "This move needs a yes from the person first. It was not done. After they say yes, run the step again with --allow and the exact move."], 3, miss: false)
         }
+        if speak { Voice.say("I need a yes in Terminal first.") }
         print("NEEDS A YES\n  app: \(lock.target)\n  move: \(words)\nType GO to do it: ", terminator: "")
         fflush(stdout)
         guard readLine() == "GO" else { end("stopped", ["error": "You said no. That move was not done.", "move": words], 2, miss: false) }
@@ -183,16 +201,16 @@ do {
     guard args.isEmpty else { usage("cracked status") }
     let trusted = AXFront.trusted, lock = readLock()
     var o: [String: Any] = ["state": trusted ? "ready" : "not_ready", "accessibility": trusted, "pictures": AXFront.canPicture,
-      "claude": AXFront.hasClaude]
+      "claude": AXFront.hasClaude, "voice": Voice.missing() ?? "ready"]
     if let lock { o["locked"] = lock.target; o["lock_ok"] = Rules.refusal(lock) == nil }
     finish(o, trusted ? 0 : 1)
   case "lock":
-    guard args.count == 3, args[1] == "--expect", Rules.validBundleID(args[0]), Rules.oneLine(args[2], max: 200)
-    else { usage("cracked lock BUNDLE_ID --expect 'text that should be on screen'") }
-    guard !Rules.isOffLimits(args[0]) else { stop("Password apps, terminals and System Settings are off limits.") }
+    guard args.count == 3, args[1] == "--expect", !args[0].hasPrefix("-"), Rules.oneLine(args[2], max: 200)
+    else { usage("cracked lock APP --expect 'text that should be on screen'") }
+    let lock = try newLock(args[0], expect: args[2])
     try openState()
-    try writeLock(AppLock(target: args[0], expect: args[2], expires: Date().addingTimeInterval(Double(Rules.lockMinutes) * 60)))
-    finish(["state": "locked", "target": args[0], "expected": args[2], "minutes": Rules.lockMinutes])
+    try writeLock(lock)
+    finish(["state": "locked", "target": lock.target, "expected": args[2], "minutes": Rules.lockMinutes])
   case "unlock":
     guard args.isEmpty else { usage("cracked unlock") }
     if files.fileExists(atPath: lockFile.path) { try files.removeItem(at: lockFile) }
@@ -214,10 +232,12 @@ do {
       "\(f.string(from: Date(timeIntervalSince1970: $0["at"] as? Double ?? 0)))  \($0["id"] ?? "")  \($0["state"] ?? "")  \($0["target"] ?? "")"
     }.joined(separator: "\n")])
   case "go":
-    var brain = "claude", model: String?, allow: Set<String> = [], dry = false
+    var brain = "claude", model: String?, allow: Set<String> = [], dry = false, speak = false, heard = false
     while let flag = args.first, flag.hasPrefix("--") {
       args.removeFirst()
       if flag == "--dry-run" { dry = true; continue }
+      if flag == "--speak" { speak = true; continue }
+      if flag == "--heard" { heard = true; break }  // what follows is speech, never options
       guard ["--allow", "--brain", "--model"].contains(flag) else { stop("Unknown option \(flag).") }
       guard !args.isEmpty else { usage("cracked go \(flag) VALUE 'step'") }
       let v = args.removeFirst()
@@ -231,7 +251,12 @@ do {
     }
     guard args.count == 1, Rules.oneLine(args[0], max: 1000) else { usage("cracked go 'one step on one line'") }
     if Rules.hit(Rules.secrets, args[0]) != nil { stop("That step mentions a password, code or card. Do that part yourself.") }
-    try go(args[0], brain: brain, model: model, allow: allow, dry: dry)
+    try go(args[0], brain: brain, model: model, allow: allow, dry: dry, speak: speak, heard: heard)
+  case "talk": try talk(args)
+  case "voice-model":
+    guard args.count == 1 else { usage("cracked voice-model PATH") }
+    try Voice.saveModel(args[0])
+    finish(["state": "saved", "model": args[0]])
   default: stop("Unknown command. Run cracked --help.")
   }
 } catch { stop(error.localizedDescription) }
